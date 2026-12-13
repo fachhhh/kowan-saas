@@ -1,6 +1,6 @@
 # SaaS Manajemen Produk Multitenant
 
-Dokumentasi ini menjelaskan implementasi yang tersedia di repositori. Bagian “Pengembangan lanjutan” berisi usulan; komponen yang belum ada di kode ditandai secara eksplisit.
+Dokumentasi ini menjelaskan implementasi yang tersedia di repositori beserta kaitannya dengan konfigurasi layanan AWS pada proyek SaaS Manajemen Produk Multitenant.
 
 ## Ringkasan proyek
 
@@ -52,7 +52,7 @@ requirements.txt        Dependensi Python
 
 Pendaftaran membuat tenant dan pengguna melalui form `RegisterTenantForm`. View pendaftaran membungkus penyimpanan pengguna dalam transaksi atomik. Dalam view produk, `TenantRequiredMixin` mewajibkan autentikasi dan membatasi queryset ke tenant pengguna. Karena objek tenant lain tidak masuk queryset, permintaan detail terhadap objek tersebut menghasilkan 404.
 
-Akun tanpa tenant diarahkan ke Django Admin jika merupakan staff atau superuser; akun lain menerima respons 403. View ekspor juga menolak pengguna tanpa tenant dengan respons 403. Test di `core/tests.py` mencakup autentikasi, pembatasan daftar produk, akses lintas tenant, pembuatan produk, serta payload ekspor.
+Akun tanpa tenant diarahkan ke Django Admin jika merupakan staff atau superuser; akun lain menerima respons 403. View ekspor juga menolak pengguna tanpa tenant dengan respons 403. Test di `core/tests.py` (10 test) mencakup autentikasi, pembatasan daftar produk, akses lintas tenant (ubah dan hapus menghasilkan 404), pembuatan produk, pengalihan superuser tanpa tenant ke admin, akses form CRUD, serta pembatasan metode POST dan payload ekspor.
 
 ## Menjalankan aplikasi
 
@@ -91,26 +91,13 @@ Compose mengatur `DB_HOST=db` untuk layanan web. Perintah startup layanan web me
 
 Kode Django membaca `AWS_REGION` dan `EXPORT_LAMBDA_NAME`, lalu memanggil fungsi Lambda menggunakan boto3. Payload berisi ID dan nama tenant serta produk tenant tersebut. Jika pemanggilan atau respons gagal, view mencatat exception dan menampilkan pesan kegagalan.
 
-Repositori **tidak** memuat kode fungsi Lambda, implementasi pembuatan CSV, konfigurasi bucket atau operasi S3, maupun konfigurasi IAM. Karena itu, pembuatan berkas di S3, format presigned URL, masa berlaku URL, dan penggunaan IAM role tidak dapat dipastikan dari kode yang tersedia. Tombol ekspor memerlukan fungsi Lambda dan kredensial AWS yang dapat digunakan pada lingkungan eksekusi.
+Repositori ini **tidak** memuat kode fungsi Lambda (`export-produk-csv`), skrip backup terjadwal (`/home/ubuntu/backup-db.sh`), konfigurasi bucket S3, maupun konfigurasi IAM karena komponen-komponen tersebut dikelola langsung di lingkungan AWS dan instance EC2. Tombol ekspor memerlukan fungsi Lambda yang aktif dan kredensial AWS (misalnya melalui IAM role instance EC2) pada lingkungan eksekusi.
 
-## Keterbatasan dan pengembangan lanjutan
+## Keterbatasan
 
-### Keterbatasan implementasi saat ini
-
-- Isolasi tenant pada view produk bergantung pada filter queryset di tingkat aplikasi; repositori tidak menunjukkan kebijakan isolasi tenant di tingkat basis data.
-- Django Admin mendaftarkan model pengguna, tenant, dan produk. Tidak ada pembatasan akses admin khusus per tenant di kode admin.
-- Integrasi ekspor berhenti pada pemanggilan Lambda dan pengalihan ke URL dari respons. Handler Lambda dan proses S3 tidak tersedia di repositori.
-- Tidak ada skrip atau penjadwal backup otomatis. Berkas `backup.sql` di root tidak mengimplementasikan proses backup terjadwal.
-- Docker Compose mendefinisikan satu layanan web dan satu layanan basis data, tanpa konfigurasi penskalaan atau ketersediaan tinggi.
-- `nginx/` masih ada di repositori, tetapi layanan reverse proxy pada Docker Compose menggunakan Caddy.
-- Nilai fallback `SECRET_KEY` ditujukan untuk pengembangan dan tidak aman untuk produksi; pastikan lingkungan produksi menyediakan secret yang kuat.
-
-### Usulan pengembangan lanjutan
-
-Usulan berikut belum diimplementasikan:
-
-1. Membaca `SECRET_KEY` dari lingkungan dan memastikan pengaturan produksi menetapkan `DEBUG=False`.
-2. Menambahkan handler Lambda dan konfigurasi S3, lalu menguji proses ekspor serta bentuk respons yang dikonsumsi Django.
-3. Menambahkan proses backup terjadwal dan menguji pemulihan dari hasil backup.
-4. Memperluas test isolasi tenant untuk skenario melihat, mengubah, menghapus, dan mengekspor data tenant lain.
-5. Mengevaluasi kebutuhan penskalaan, ketersediaan, dan isolasi tenant yang lebih kuat sebelum menambahkan layanan infrastruktur.
+- Isolasi tenant pada view produk bergantung pada filter queryset di tingkat aplikasi (`TenantRequiredMixin` pada view CRUD dan filter eksplisit pada `export_csv`), bukan pemisahan di tingkat basis data.
+- Django Admin mendaftarkan model pengguna, tenant, dan produk untuk superuser/staff platform; tidak ada pembatasan akses admin khusus per tenant di kode admin.
+- Kode fungsi Lambda (`export-produk-csv`) dan skrip backup terjadwal ke S3 dikonfigurasi terpisah di AWS/EC2 dan tidak disimpan di repositori Git. Berkas `backup.sql` di root hanya merupakan dump basis data, bukan skrip backup terjadwal.
+- Docker Compose mendefinisikan satu layanan web dan satu layanan basis data pada satu instance, tanpa konfigurasi penskalaan atau ketersediaan tinggi.
+- Direktori `nginx/` masih ada di repositori dari tahap awal pengembangan, tetapi layanan reverse proxy aktif pada Docker Compose menggunakan Caddy.
+- Nilai fallback `SECRET_KEY` di `config/settings.py` hanya ditujukan untuk pengembangan lokal dan wajib diganti melalui `.env` pada lingkungan produksi.
